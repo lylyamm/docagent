@@ -10,7 +10,7 @@ Work with climate and energy reports (IPCC, IEA, French High Council on Climate)
 
 ![IPCC Summary for Policymakers, page 6: original on the left, DocAgent's French translation on the right](docs/images/giec_chart.png)
 
-**Status:** v0.4, translator + question answering (RAG) + LangGraph agent, deployed on Google Cloud Run (private services, see [Deployment](#deployment-on-google-cloud)), with a [live demo](#live-demo) behind Google sign-in. Every merge on `main` is tested, built and deployed by GitHub Actions without any stored key, and every request is traced in Langfuse (tokens, cost, the judge's verdicts). Next: Terraform, then a watch agent with MCP (see [Roadmap](#roadmap)).
+**Status:** v0.4, translator + question answering (RAG) + LangGraph agent, deployed on Google Cloud Run (private services, see [Deployment](#deployment-on-google-cloud)), with a [live demo](#live-demo) behind Google sign-in. Every merge on `main` is tested, built and deployed by GitHub Actions without any stored key, and every request is traced in Langfuse (tokens, cost, the judge's verdicts). Every Google Cloud resource is described with Terraform ([infra/](infra/)).
 
 ## Live demo
 
@@ -274,7 +274,7 @@ Or start the API and the front end (above) and open the **Assistant** tab. Each 
 
 ## Deployment on Google Cloud
 
-![Deployment architecture: laptop with pre-commit hooks, GitHub CI, Cloud Build and Artifact Registry, two private Cloud Run services (Streamlit front, FastAPI api), Vertex AI, Secret Manager, Cloud Storage and Cloud Logging; automatic deployment from GitHub with Workload Identity Federation, visitors through IAP, Langfuse traces; dashed: Terraform, the next step](docs/images/architecture.png)
+![Deployment architecture: laptop with pre-commit hooks, GitHub CI, Cloud Build and Artifact Registry, two private Cloud Run services (Streamlit front, FastAPI api), Vertex AI, Secret Manager, Cloud Storage and Cloud Logging; automatic deployment from GitHub with Workload Identity Federation, visitors through IAP, Langfuse traces, and Terraform describing every resource](docs/images/architecture.png)
 
 The whole application runs on Cloud Run in Paris (`europe-west9`), built from the same Docker image as above:
 
@@ -289,7 +289,9 @@ The whole application runs on Cloud Run in Paris (`europe-west9`), built from th
 | Access | Both services **private**. The front end is behind **IAP** (Google sign-in, members of one Google Group only); the API only accepts identity tokens of allowed accounts (the front end, the deployment's health check) | A public LLM application lets anyone call the models; a group gives access to a new visitor without any command to run |
 | Least privilege | `docagent-run` (api): Vertex AI user, read the bucket, read its secrets. `docagent-front`: may only call the API, with an identity token from the metadata server | A leaked front end cannot read the data or call the models |
 
-Visitors open the front end at its Cloud Run URL. **Identity-Aware Proxy** (IAP), turned on directly on the service (no load balancer, no extra cost), asks for Google sign-in and lets in only the members of the `docagent-demo` Google Group, whose join requests are approved by hand; anyone else gets a refusal page before the container is even called. Every push to `main` that passes the CI is deployed by [.github/workflows/deploy.yml](.github/workflows/deploy.yml): Cloud Build builds the image tagged with the commit, both services get a new revision, then `GET /health` is called with an identity token. GitHub holds no key: **Workload Identity Federation** exchanges the workflow's signed GitHub token for a one-hour Google token of `docagent-deployer`, and only for this repository's `main` branch. That account can build, deploy new revisions and call `/health`, nothing else (it cannot read the data, the secret or change who has access). The commands behind it, and the manual way, are in [deploy/README.md](deploy/README.md). Next: every resource in Terraform.
+Visitors open the front end at its Cloud Run URL. **Identity-Aware Proxy** (IAP), turned on directly on the service (no load balancer, no extra cost), asks for Google sign-in and lets in only the members of the `docagent-demo` Google Group, whose join requests are approved by hand; anyone else gets a refusal page before the container is even called. Every push to `main` that passes the CI is deployed by [.github/workflows/deploy.yml](.github/workflows/deploy.yml): Cloud Build builds the image tagged with the commit, both services get a new revision, then `GET /health` is called with an identity token. GitHub holds no key: **Workload Identity Federation** exchanges the workflow's signed GitHub token for a one-hour Google token of `docagent-deployer`, and only for this repository's `main` branch. That account can build, deploy new revisions and call `/health`, nothing else (it cannot read the data, the secret or change who has access). The commands behind it, and the manual way, are in [deploy/README.md](deploy/README.md).
+
+**Terraform.** Every resource of the project is described in [infra/](infra/): APIs, buckets, image registry, secrets, service accounts and their rights, Workload Identity Federation, both services, who may call them and who may open the demo. They were created by hand first, then imported with `import` blocks, without recreating anything: `terraform plan` shows no change. Terraform owns the resources and the rights; the deployment owns what runs in the services (the image of each commit and its settings), which Terraform ignores. Kept out on purpose: the secret values and the OAuth client of IAP, so that no secret ever reaches Terraform's state, which lives in a versioned bucket.
 
 **Tracing (Langfuse).** Every request is one trace in Langfuse Cloud (EU region): a question, an agent run or a translation, with one *generation* per LLM call (role, model, messages, tokens, cost from the prices per 1M tokens), one span per node of the agent's graph, and scores: `answered` for a question, `judge_kept_ratio` and `judge_removed` for an agent run. A failed call that is retried shows as a warning on its generation. The keys come from Secret Manager; without them (tests, CI, a local run) tracing is off and nothing changes ([observability.py](src/docagent/observability.py)). Logs stay in Cloud Logging (latency, errors, instance starts), and the JSON trajectories stay for the evaluations, which are versioned and replayable.
 
@@ -379,7 +381,7 @@ question ──► embed (e5) ──► Qdrant: 20 nearest passages ──┐
 2. ~~**Translator v1**: LLM translation, FastAPI, Docker, web front end~~
 3. ~~**RAG**: hybrid search with page-level citations, verified answers, evaluation, Qdrant as a Docker service~~
 4. ~~**Agent**: LangGraph supervisor planning translate / ask / summarize / compare steps, reviewed results, API and front end, evaluation of the routing, the review and whole runs~~
-5. **Industrialization**: ~~tests and quality (pre-commit, mypy, coverage), CI on every push and pull request, deployment to Cloud Run (Cloud Build, private services, data in Cloud Storage), automatic deployment from GitHub Actions with Workload Identity Federation, tracing and cost per request (Langfuse), IAP demo link~~; Terraform
+5. **Industrialization**: ~~tests and quality (pre-commit, mypy, coverage), CI on every push and pull request, deployment to Cloud Run (Cloud Build, private services, data in Cloud Storage), automatic deployment from GitHub Actions with Workload Identity Federation, tracing and cost per request (Langfuse), IAP demo link, every resource in Terraform~~
 6. **Watch agent (MCP)**: checks a short allowlist of publisher pages (IPCC, IEA, HCC) through the MCP Fetch server, spots new editions of the reports, asks before downloading, then indexes them; evaluated on recorded pages
 7. **Evaluation**: translation benchmark (COMET, chrF) against official IPCC French versions
 
@@ -399,6 +401,7 @@ front/app.py             # Streamlit front end (translate, ask, assistant)
 scripts/                 # translation, indexing, search, question, agent, evaluation and vector copy scripts
 cloudbuild.yaml          # image build on Cloud Build
 deploy/                  # Cloud Run settings of the API and deployment commands
+infra/                   # Terraform: every Google Cloud resource, imported from the hand-made ones
 tests/                   # pytest suite (no network)
 evals/                   # question sets, agent requests and traps, results, saved answers and plans
 data/samples/            # public PDF excerpts (see data/SOURCES.md)

@@ -3,7 +3,7 @@
 How DocAgent is deployed on Google Cloud. Every push to `main` that passes the CI is
 deployed by [deploy.yml](../.github/workflows/deploy.yml) (see *Automatic deployment*);
 the manual commands below do the same by hand. The resources were created by hand,
-before Terraform (every resource as code). PowerShell syntax (a backtick continues the
+then imported into Terraform ([infra/](../infra/)). PowerShell syntax (a backtick continues the
 line); in bash, use `\`.
 
 Project `docagent-lilia`, region `europe-west9` (Paris). The architecture is in the
@@ -11,7 +11,7 @@ main [README](../README.md#deployment-on-google-cloud).
 
 ## Once: the resources
 
-Created once, by hand (Terraform later):
+Created once, by hand, now described in [infra/](../infra/):
 
 | Resource | Name | Role |
 | --- | --- | --- |
